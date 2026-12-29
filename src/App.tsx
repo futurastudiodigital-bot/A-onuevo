@@ -764,7 +764,7 @@ function PintaBardoApp() {
                       {tab === 'A'
                         ? 'Actitud y misiones'
                         : tab === 'B'
-                          ? 'Palabras raras'
+                          ? 'Palabras random'
                           : 'Duplas Conocidas'}
                     </p>
                   </div>

@@ -62,7 +62,7 @@ export function WelcomeModal({ onDismiss }: WelcomeModalProps) {
             <MessageSquareQuote className="w-5 h-5 text-[#a3d0eb] shrink-0" aria-hidden="true" />
             <div className="text-left">
               <p className="text-sm font-semibold text-[#f3efe6]">Mazo B · 1 carta</p>
-              <p className="text-xs text-[#b7b1a5]">5 palabras raras para colar en charlas</p>
+              <p className="text-xs text-[#b7b1a5]">5 palabras random para colar en charlas</p>
             </div>
           </div>
 

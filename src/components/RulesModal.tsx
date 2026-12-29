@@ -48,7 +48,7 @@ export function RulesModal({ onClose }: RulesModalProps) {
                 Mazo A
               </div>
               <p className="text-xs text-[#cbc6bc] leading-relaxed">
-                Individual. 5 misiones físicas o de actitud (1 al 20).
+                Individual. 5 misiones mezcladas bajo títulos de despiste (1 al 20).
               </p>
             </div>
             <div className="rounded-2xl bg-[#11161b] border border-[#78b4d6]/30 p-3.5 space-y-1">
@@ -57,7 +57,7 @@ export function RulesModal({ onClose }: RulesModalProps) {
                 Mazo B
               </div>
               <p className="text-xs text-[#cbc6bc] leading-relaxed">
-                Individual. 5 palabras raras para colar en charlas (1 al 20).
+                Individual. 5 palabras random para colar en charlas (1 al 20).
               </p>
             </div>
             <div className="rounded-2xl bg-[#1d1512] border border-[#d98a6c]/35 p-3.5 space-y-1">
