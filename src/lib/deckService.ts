@@ -12,14 +12,15 @@ import {
   writeBatch,
   type Timestamp,
 } from 'firebase/firestore';
+import type { DeckId } from '../data/mazoA';
 import { db, handleFirestoreError, isFirebaseConfigured, OperationType } from '../firebase';
 import { generateClaimToken, hashClaimToken } from './crypto';
 import {
   clearAllLocalClaimTokens,
   clearCompletedMissions,
   clearLocalClaimToken,
-  DEMO_STATE_STORAGE_KEY,
   getAllLocalClaimedIds,
+  getDemoStateStorageKey,
   getLocalClaimToken,
   readDemoDb,
   setLocalClaimToken,
@@ -27,9 +28,18 @@ import {
   type DemoStoredEntry,
 } from './storage';
 
-const STATUS_COLLECTION = 'deckA_status';
-const CLAIMS_COLLECTION = 'deckA_claims';
-const DEMO_EVENT_NAME = 'pinta-bardo-demo-update';
+const DECK_COLLECTIONS: Record<DeckId, { status: string; claims: string; demoEvent: string }> = {
+  A: {
+    status: 'deckA_status',
+    claims: 'deckA_claims',
+    demoEvent: 'pinta-bardo-demo-update-A',
+  },
+  B: {
+    status: 'deckB_status',
+    claims: 'deckB_claims',
+    demoEvent: 'pinta-bardo-demo-update-B',
+  },
+};
 
 export interface ProfilePublicStatus {
   id: number;
@@ -46,19 +56,21 @@ export interface ProfileAdminRecord {
 }
 
 export class ProfileAlreadyClaimedError extends Error {
-  constructor(profileId: number) {
-    super(`El perfil ${profileId} ya fue tomado por otro infiltrado.`);
+  constructor(profileId: number, deckId: DeckId = 'A') {
+    super(`El perfil ${profileId} del Mazo ${deckId} ya fue tomado por otro infiltrado.`);
     this.name = 'ProfileAlreadyClaimedError';
   }
 }
 
 export class DeviceAlreadyHasProfileError extends Error {
   readonly existingProfileId: number;
+  readonly deckId: DeckId;
 
-  constructor(existingProfileId: number) {
-    super(`Este celular ya tiene asignado el perfil ${existingProfileId}.`);
+  constructor(existingProfileId: number, deckId: DeckId = 'A') {
+    super(`Este celular ya tiene asignado el perfil ${existingProfileId} del Mazo ${deckId}.`);
     this.name = 'DeviceAlreadyHasProfileError';
     this.existingProfileId = existingProfileId;
+    this.deckId = deckId;
   }
 }
 
@@ -85,7 +97,9 @@ function extractMs(val: unknown): number | null {
   return null;
 }
 
-function demoDbToStatusMap(demoDb: Record<number, DemoStoredEntry>): Record<number, ProfilePublicStatus> {
+function demoDbToStatusMap(
+  demoDb: Record<number, DemoStoredEntry>
+): Record<number, ProfilePublicStatus> {
   const map = buildEmptyStatusMap();
   for (let id = 1; id <= 20; id += 1) {
     const entry = demoDb[id];
@@ -101,8 +115,8 @@ function demoDbToStatusMap(demoDb: Record<number, DemoStoredEntry>): Record<numb
   return map;
 }
 
-function notifyDemoListeners(): void {
-  window.dispatchEvent(new CustomEvent(DEMO_EVENT_NAME));
+function notifyDemoListeners(deckId: DeckId): void {
+  window.dispatchEvent(new CustomEvent(DECK_COLLECTIONS[deckId].demoEvent));
 }
 
 export function isUsingDemoMode(): boolean {
@@ -110,31 +124,35 @@ export function isUsingDemoMode(): boolean {
 }
 
 /**
- * Suscripción en tiempo real al estado público de los 20 perfiles.
+ * Suscripción en tiempo real al estado público de los 20 perfiles de un mazo (A o B).
  * Usa Firestore `onSnapshot` cuando Firebase está conectado, o eventos locales + `storage` en modo demo.
  */
 export function subscribeDeckStatus(
+  deckId: DeckId,
   onUpdate: (statuses: Record<number, ProfilePublicStatus>) => void,
   onError?: (message: string) => void
 ): () => void {
+  const { status: statusCollection, demoEvent } = DECK_COLLECTIONS[deckId];
+  const demoStorageKey = getDemoStateStorageKey(deckId);
+
   if (isUsingDemoMode() || !db) {
-    const emit = () => onUpdate(demoDbToStatusMap(readDemoDb()));
+    const emit = () => onUpdate(demoDbToStatusMap(readDemoDb(deckId)));
     emit();
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === DEMO_STATE_STORAGE_KEY || e.key === null) {
+      if (e.key === demoStorageKey || e.key === null) {
         emit();
       }
     };
-    window.addEventListener(DEMO_EVENT_NAME, emit);
+    window.addEventListener(demoEvent, emit);
     window.addEventListener('storage', handleStorage);
     return () => {
-      window.removeEventListener(DEMO_EVENT_NAME, emit);
+      window.removeEventListener(demoEvent, emit);
       window.removeEventListener('storage', handleStorage);
     };
   }
 
   const q = query(
-    collection(db, STATUS_COLLECTION),
+    collection(db, statusCollection),
     where('id', '>=', 1),
     where('id', '<=', 20),
     limit(20)
@@ -159,10 +177,10 @@ export function subscribeDeckStatus(
     },
     (error) => {
       if (onError) {
-        onError('No pudimos sincronizar en tiempo real con la mesa. Revisá tu conexión.');
+        onError(`No pudimos sincronizar el Mazo ${deckId} en tiempo real. Revisá tu conexión.`);
       }
       try {
-        handleFirestoreError(error, OperationType.LIST, STATUS_COLLECTION);
+        handleFirestoreError(error, OperationType.LIST, statusCollection);
       } catch {
         // Logged via handleFirestoreError
       }
@@ -171,43 +189,45 @@ export function subscribeDeckStatus(
 }
 
 /**
- * Reclama un perfil mediante transacción atómica.
- * - Verifica que `claimed === false` (o que el documento aún no exista).
+ * Reclama un perfil mediante transacción atómica dentro del mazo indicado (A o B).
+ * - Un celular puede tener exactamente 1 perfil activo en Mazo A Y 1 perfil activo en Mazo B.
  * - Genera un `claimToken` UUID en el dispositivo y guarda solo su hash SHA-256 en Firestore.
- * - Guarda el apodo opcional en `deckA_claims/{id}` (visible únicamente en el panel del anfitrión).
  */
 export async function claimProfile(
   profileId: number,
-  rawNickname?: string
+  rawNickname?: string,
+  deckId: DeckId = 'A'
 ): Promise<string> {
   if (!Number.isInteger(profileId) || profileId < 1 || profileId > 20) {
     throw new Error('Número de perfil inválido.');
   }
 
-  // Enforce one active profile per device before claiming
-  const localIds = getAllLocalClaimedIds();
+  const { status: statusCollection, claims: claimsCollection } = DECK_COLLECTIONS[deckId];
+
+  // Enforce one active profile per device per deck before claiming
+  const localIds = getAllLocalClaimedIds(deckId);
   for (const otherId of localIds) {
     if (otherId === profileId) continue;
-    const otherToken = getLocalClaimToken(otherId);
+    const otherToken = getLocalClaimToken(otherId, deckId);
     if (!otherToken) continue;
     const otherHash = await hashClaimToken(otherToken);
 
     if (isUsingDemoMode() || !db) {
-      const entry = readDemoDb()[otherId];
+      const entry = readDemoDb(deckId)[otherId];
       if (entry?.claimed && entry.claimHash === otherHash) {
-        throw new DeviceAlreadyHasProfileError(otherId);
+        throw new DeviceAlreadyHasProfileError(otherId, deckId);
       }
       if (!entry?.claimed) {
-        clearLocalClaimToken(otherId);
+        clearLocalClaimToken(otherId, deckId);
       }
     } else {
-      const otherSnap = await getDoc(doc(db, STATUS_COLLECTION, String(otherId)));
+      const otherSnap = await getDoc(doc(db, statusCollection, String(otherId)));
       if (otherSnap.exists() && otherSnap.data().claimed === true) {
         if (otherSnap.data().claimHash === otherHash) {
-          throw new DeviceAlreadyHasProfileError(otherId);
+          throw new DeviceAlreadyHasProfileError(otherId, deckId);
         }
       } else {
-        clearLocalClaimToken(otherId);
+        clearLocalClaimToken(otherId, deckId);
       }
     }
   }
@@ -217,10 +237,10 @@ export async function claimProfile(
   const claimHash = await hashClaimToken(claimToken);
 
   if (isUsingDemoMode() || !db) {
-    const demoDb = readDemoDb();
+    const demoDb = readDemoDb(deckId);
     const current = demoDb[profileId];
     if (current && current.claimed) {
-      throw new ProfileAlreadyClaimedError(profileId);
+      throw new ProfileAlreadyClaimedError(profileId, deckId);
     }
     demoDb[profileId] = {
       id: profileId,
@@ -229,25 +249,25 @@ export async function claimProfile(
       nickname,
       claimedAtMs: Date.now(),
     };
-    writeDemoDb(demoDb);
-    setLocalClaimToken(profileId, claimToken);
-    notifyDemoListeners();
+    writeDemoDb(demoDb, deckId);
+    setLocalClaimToken(profileId, claimToken, deckId);
+    notifyDemoListeners(deckId);
     return claimToken;
   }
 
-  const statusRef = doc(db, STATUS_COLLECTION, String(profileId));
-  const claimRef = doc(db, CLAIMS_COLLECTION, String(profileId));
+  const statusRef = doc(db, statusCollection, String(profileId));
+  const claimRef = doc(db, claimsCollection, String(profileId));
 
   try {
     await runTransaction(db, async (tx) => {
       const statusSnap = await tx.get(statusRef);
       if (statusSnap.exists() && statusSnap.data().claimed === true) {
-        throw new ProfileAlreadyClaimedError(profileId);
+        throw new ProfileAlreadyClaimedError(profileId, deckId);
       }
 
       const claimSnap = await tx.get(claimRef);
       if (claimSnap.exists()) {
-        throw new ProfileAlreadyClaimedError(profileId);
+        throw new ProfileAlreadyClaimedError(profileId, deckId);
       }
 
       const payloadStatus = {
@@ -279,7 +299,7 @@ export async function claimProfile(
       tx.set(claimRef, payloadClaim);
     });
 
-    setLocalClaimToken(profileId, claimToken);
+    setLocalClaimToken(profileId, claimToken, deckId);
     return claimToken;
   } catch (error) {
     if (error instanceof ProfileAlreadyClaimedError) {
@@ -287,25 +307,27 @@ export async function claimProfile(
     }
     const errMessage = error instanceof Error ? error.message.toLowerCase() : '';
     if (errMessage.includes('already exists') || errMessage.includes('aborted')) {
-      throw new ProfileAlreadyClaimedError(profileId);
+      throw new ProfileAlreadyClaimedError(profileId, deckId);
     }
-    handleFirestoreError(error, OperationType.WRITE, `${STATUS_COLLECTION}/${profileId}`);
+    handleFirestoreError(error, OperationType.WRITE, `${statusCollection}/${profileId}`);
   }
 }
 
 /**
- * Verifica si el dispositivo actual posee el `claimToken` válido para el perfil indicado.
+ * Verifica si el dispositivo actual posee el `claimToken` válido para el perfil indicado del mazo.
  */
 export async function verifyOwnershipForProfile(
   profileId: number,
-  knownStatus?: ProfilePublicStatus
+  knownStatus?: ProfilePublicStatus,
+  deckId: DeckId = 'A'
 ): Promise<{ isOwner: boolean; claimed: boolean }> {
-  const localToken = getLocalClaimToken(profileId);
+  const { status: statusCollection } = DECK_COLLECTIONS[deckId];
+  const localToken = getLocalClaimToken(profileId, deckId);
 
   let status = knownStatus;
   if (!status) {
     if (isUsingDemoMode() || !db) {
-      const entry = readDemoDb()[profileId];
+      const entry = readDemoDb(deckId)[profileId];
       status = {
         id: profileId,
         claimed: Boolean(entry?.claimed),
@@ -314,7 +336,7 @@ export async function verifyOwnershipForProfile(
       };
     } else {
       try {
-        const snap = await getDoc(doc(db, STATUS_COLLECTION, String(profileId)));
+        const snap = await getDoc(doc(db, statusCollection, String(profileId)));
         if (!snap.exists()) {
           return { isOwner: false, claimed: false };
         }
@@ -326,7 +348,7 @@ export async function verifyOwnershipForProfile(
           claimedAtMs: extractMs(data.claimedAt),
         };
       } catch (error) {
-        handleFirestoreError(error, OperationType.GET, `${STATUS_COLLECTION}/${profileId}`);
+        handleFirestoreError(error, OperationType.GET, `${statusCollection}/${profileId}`);
       }
     }
   }
@@ -349,7 +371,8 @@ export async function verifyOwnershipForProfile(
 /**
  * Obtiene el listado completo (incluyendo apodos opcionales y hora exacta) para el panel de Anfitrión.
  */
-export async function fetchAdminRecords(): Promise<ProfileAdminRecord[]> {
+export async function fetchAdminRecords(deckId: DeckId = 'A'): Promise<ProfileAdminRecord[]> {
+  const { status: statusCollection, claims: claimsCollection } = DECK_COLLECTIONS[deckId];
   const records: ProfileAdminRecord[] = Array.from({ length: 20 }, (_, i) => ({
     id: i + 1,
     claimed: false,
@@ -358,7 +381,7 @@ export async function fetchAdminRecords(): Promise<ProfileAdminRecord[]> {
   }));
 
   if (isUsingDemoMode() || !db) {
-    const demoDb = readDemoDb();
+    const demoDb = readDemoDb(deckId);
     for (let id = 1; id <= 20; id += 1) {
       const entry = demoDb[id];
       if (entry && entry.claimed) {
@@ -377,7 +400,7 @@ export async function fetchAdminRecords(): Promise<ProfileAdminRecord[]> {
     const [statusSnap, claimsSnap] = await Promise.all([
       getDocs(
         query(
-          collection(db, STATUS_COLLECTION),
+          collection(db, statusCollection),
           where('id', '>=', 1),
           where('id', '<=', 20),
           limit(20)
@@ -385,7 +408,7 @@ export async function fetchAdminRecords(): Promise<ProfileAdminRecord[]> {
       ),
       getDocs(
         query(
-          collection(db, CLAIMS_COLLECTION),
+          collection(db, claimsCollection),
           where('id', '>=', 1),
           where('id', '<=', 20),
           limit(20)
@@ -431,30 +454,32 @@ export async function fetchAdminRecords(): Promise<ProfileAdminRecord[]> {
     }
     return records;
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, CLAIMS_COLLECTION);
+    handleFirestoreError(error, OperationType.LIST, claimsCollection);
   }
 }
 
 /**
- * Libera un perfil individual para que pueda volver a ser elegido (acción de Anfitrión).
+ * Libera un perfil individual del mazo indicado para que pueda volver a ser elegido (acción de Anfitrión).
  */
-export async function releaseProfile(profileId: number): Promise<void> {
+export async function releaseProfile(profileId: number, deckId: DeckId = 'A'): Promise<void> {
   if (!Number.isInteger(profileId) || profileId < 1 || profileId > 20) {
     throw new Error('Número de perfil inválido.');
   }
 
+  const { status: statusCollection, claims: claimsCollection } = DECK_COLLECTIONS[deckId];
+
   if (isUsingDemoMode() || !db) {
-    const demoDb = readDemoDb();
+    const demoDb = readDemoDb(deckId);
     delete demoDb[profileId];
-    writeDemoDb(demoDb);
-    clearLocalClaimToken(profileId);
-    clearCompletedMissions(profileId);
-    notifyDemoListeners();
+    writeDemoDb(demoDb, deckId);
+    clearLocalClaimToken(profileId, deckId);
+    clearCompletedMissions(profileId, deckId);
+    notifyDemoListeners(deckId);
     return;
   }
 
-  const statusRef = doc(db, STATUS_COLLECTION, String(profileId));
-  const claimRef = doc(db, CLAIMS_COLLECTION, String(profileId));
+  const statusRef = doc(db, statusCollection, String(profileId));
+  const claimRef = doc(db, claimsCollection, String(profileId));
 
   try {
     await runTransaction(db, async (tx) => {
@@ -480,21 +505,23 @@ export async function releaseProfile(profileId: number): Promise<void> {
         tx.delete(claimRef);
       }
     });
-    clearLocalClaimToken(profileId);
-    clearCompletedMissions(profileId);
+    clearLocalClaimToken(profileId, deckId);
+    clearCompletedMissions(profileId, deckId);
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `${STATUS_COLLECTION}/${profileId}`);
+    handleFirestoreError(error, OperationType.UPDATE, `${statusCollection}/${profileId}`);
   }
 }
 
 /**
- * Reinicia toda la partida: libera los 20 perfiles para comenzar una nueva ronda.
+ * Reinicia todos los perfiles de un mazo (A o B).
  */
-export async function resetAllProfiles(): Promise<void> {
+export async function resetAllProfiles(deckId: DeckId = 'A'): Promise<void> {
+  const { status: statusCollection, claims: claimsCollection } = DECK_COLLECTIONS[deckId];
+
   if (isUsingDemoMode() || !db) {
-    writeDemoDb({});
-    clearAllLocalClaimTokens();
-    notifyDemoListeners();
+    writeDemoDb({}, deckId);
+    clearAllLocalClaimTokens(deckId);
+    notifyDemoListeners(deckId);
     return;
   }
 
@@ -502,7 +529,7 @@ export async function resetAllProfiles(): Promise<void> {
     const [statusSnap, claimsSnap] = await Promise.all([
       getDocs(
         query(
-          collection(db, STATUS_COLLECTION),
+          collection(db, statusCollection),
           where('id', '>=', 1),
           where('id', '<=', 20),
           limit(20)
@@ -510,7 +537,7 @@ export async function resetAllProfiles(): Promise<void> {
       ),
       getDocs(
         query(
-          collection(db, CLAIMS_COLLECTION),
+          collection(db, claimsCollection),
           where('id', '>=', 1),
           where('id', '<=', 20),
           limit(20)
@@ -541,8 +568,8 @@ export async function resetAllProfiles(): Promise<void> {
     if (ops > 0) {
       await batch.commit();
     }
-    clearAllLocalClaimTokens();
+    clearAllLocalClaimTokens(deckId);
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, STATUS_COLLECTION);
+    handleFirestoreError(error, OperationType.WRITE, statusCollection);
   }
 }

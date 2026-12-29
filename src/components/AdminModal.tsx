@@ -10,6 +10,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
+import { DECK_META, type DeckId } from '../data/decks';
 import {
   fetchAdminRecords,
   isUsingDemoMode,
@@ -17,10 +18,20 @@ import {
   resetAllProfiles,
   type ProfileAdminRecord,
 } from '../lib/deckService';
+import {
+  fetchAllDuoReveal,
+  releaseDuoProfile,
+  resetDuoDeck,
+  type DuoRevealEntry,
+} from '../lib/duoService';
 
 const HOST_PIN = '2026';
 
+export type AdminTabId = 'A' | 'B' | 'C';
+
 interface AdminModalProps {
+  initialDeckId?: AdminTabId;
+  onDuoReset?: () => void;
   onClose: () => void;
 }
 
@@ -37,12 +48,14 @@ function formatClaimTime(ms: number | null): string {
   }
 }
 
-export function AdminModal({ onClose }: AdminModalProps) {
+export function AdminModal({ initialDeckId = 'A', onDuoReset, onClose }: AdminModalProps) {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
+  const [activeTab, setActiveTab] = useState<AdminTabId>(initialDeckId);
 
   const [records, setRecords] = useState<ProfileAdminRecord[]>([]);
+  const [duoEntries, setDuoEntries] = useState<DuoRevealEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [resettingAll, setResettingAll] = useState(false);
@@ -51,14 +64,22 @@ export function AdminModal({ onClose }: AdminModalProps) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const loadRecords = useCallback(async () => {
+  const isC = activeTab === 'C';
+  const deckLabel = isC ? 'Mazo C' : DECK_META[activeTab as DeckId].label;
+
+  const loadTab = useCallback(async (tab: AdminTabId) => {
     setLoading(true);
     setActionError(null);
     try {
-      const data = await fetchAdminRecords();
-      setRecords(data);
+      if (tab === 'C') {
+        const data = await fetchAllDuoReveal();
+        setDuoEntries(data);
+      } else {
+        const data = await fetchAdminRecords(tab);
+        setRecords(data);
+      }
     } catch {
-      setActionError('No pudimos cargar el estado de los perfiles. Intentá nuevamente.');
+      setActionError(`No pudimos cargar el estado del Mazo ${tab}. Intentá nuevamente.`);
     } finally {
       setLoading(false);
     }
@@ -66,9 +87,11 @@ export function AdminModal({ onClose }: AdminModalProps) {
 
   useEffect(() => {
     if (unlocked) {
-      void loadRecords();
+      setConfirmReleaseId(null);
+      setConfirmResetAll(false);
+      void loadTab(activeTab);
     }
-  }, [unlocked, loadRecords]);
+  }, [unlocked, activeTab, loadTab]);
 
   const handlePinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,11 +108,16 @@ export function AdminModal({ onClose }: AdminModalProps) {
     setBusyId(profileId);
     setActionError(null);
     try {
-      await releaseProfile(profileId);
+      if (activeTab === 'C') {
+        await releaseDuoProfile(profileId);
+        onDuoReset?.();
+      } else {
+        await releaseProfile(profileId, activeTab);
+      }
       setConfirmReleaseId(null);
-      await loadRecords();
+      await loadTab(activeTab);
     } catch {
-      setActionError(`No se pudo liberar el perfil ${profileId}.`);
+      setActionError(`No se pudo liberar el perfil ${profileId} del ${deckLabel}.`);
     } finally {
       setBusyId(null);
     }
@@ -99,11 +127,16 @@ export function AdminModal({ onClose }: AdminModalProps) {
     setResettingAll(true);
     setActionError(null);
     try {
-      await resetAllProfiles();
+      if (activeTab === 'C') {
+        await resetDuoDeck();
+        onDuoReset?.();
+      } else {
+        await resetAllProfiles(activeTab);
+      }
       setConfirmResetAll(false);
-      await loadRecords();
+      await loadTab(activeTab);
     } catch {
-      setActionError('No se pudo reiniciar la partida. Revisá la conexión.');
+      setActionError(`No se pudo reiniciar el ${deckLabel}. Revisá la conexión.`);
     } finally {
       setResettingAll(false);
     }
@@ -120,7 +153,10 @@ export function AdminModal({ onClose }: AdminModalProps) {
     }
   };
 
-  const claimedCount = records.filter((r) => r.claimed).length;
+  const claimedCount = isC
+    ? duoEntries.filter((e) => e.occupancy > 0).length
+    : records.filter((r) => r.claimed).length;
+  const maxCount = isC ? 8 : 20;
 
   return (
     <div
@@ -172,7 +208,7 @@ export function AdminModal({ onClose }: AdminModalProps) {
                 <Lock className="w-5 h-5 text-[#d4af37]" aria-hidden="true" />
               </div>
               <p className="text-sm text-[#c7c2b8]">
-                Ingresá el PIN de anfitrión para ver qué cartas se eligieron, liberar un número o reiniciar la ronda.
+                Ingresá el PIN de anfitrión para administrar los Mazos A, B y C, liberar lugares o reiniciar una ronda.
               </p>
             </div>
 
@@ -216,43 +252,80 @@ export function AdminModal({ onClose }: AdminModalProps) {
           </form>
         ) : (
           <>
-            {/* Unlocked toolbar */}
-            <div className="px-6 py-3 border-b border-white/8 bg-[#14171d] flex items-center justify-between gap-3 shrink-0">
-              <div className="text-sm text-[#d6d1c8] tabular-nums">
-                <strong className="text-[#f3efe6] font-semibold">{claimedCount}</strong> / 20 elegidos
+            {/* 3-Deck Switcher inside Admin Panel */}
+            <div className="px-6 pt-3.5 pb-3 border-b border-white/8 bg-[#14171d] space-y-3 shrink-0">
+              <div
+                role="tablist"
+                aria-label="Seleccionar mazo para administrar"
+                className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0f1115] border border-white/10"
+              >
+                {(['A', 'B', 'C'] as AdminTabId[]).map((tab) => {
+                  const selected = activeTab === tab;
+                  const label =
+                    tab === 'A' ? 'Mazo A' : tab === 'B' ? 'Mazo B' : 'Mazo C';
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setActiveTab(tab)}
+                      className={[
+                        'min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer',
+                        selected
+                          ? tab === 'C'
+                            ? 'bg-[#d98a6c]/20 text-[#eba88e] border border-[#d98a6c]/45'
+                            : tab === 'B'
+                              ? 'bg-[#78b4d6]/20 text-[#a3d0eb] border border-[#78b4d6]/40'
+                              : 'bg-[#d4af37]/18 text-[#e9cf74] border border-[#d4af37]/40'
+                          : 'text-[#9c9890] hover:text-[#f3efe6] border border-transparent',
+                      ].join(' ')}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyShareLink}
-                  className="min-h-[38px] px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-[#f3efe6] flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                >
-                  {copiedLink ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#86d2a4]" aria-hidden="true" />
-                      Copiado
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 text-[#d4af37]" aria-hidden="true" />
-                      Copiar link
-                    </>
-                  )}
-                </button>
+              {/* Toolbar */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-sm text-[#d6d1c8] tabular-nums">
+                  <strong className="text-[#f3efe6] font-semibold">{claimedCount}</strong> / {maxCount}{' '}
+                  {isC ? 'duplas activas' : 'elegidos'}
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => void loadRecords()}
-                  disabled={loading}
-                  aria-label="Actualizar lista"
-                  className="min-w-[38px] min-h-[38px] rounded-lg bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-[#d6d1c8] cursor-pointer transition-colors disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyShareLink}
+                    className="min-h-[38px] px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-[#f3efe6] flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    {copiedLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#86d2a4]" aria-hidden="true" />
+                        Copiado
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-[#d4af37]" aria-hidden="true" />
+                        Copiar link
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void loadTab(activeTab)}
+                    disabled={loading}
+                    aria-label="Actualizar lista"
+                    className="min-w-[38px] min-h-[38px] rounded-lg bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-[#d6d1c8] cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -264,10 +337,80 @@ export function AdminModal({ onClose }: AdminModalProps) {
                 </div>
               )}
 
-              {loading && records.length === 0 ? (
+              {loading && (isC ? duoEntries.length === 0 : records.length === 0) ? (
                 <div className="py-10 flex items-center justify-center gap-2 text-sm text-[#a6a29a]">
-                  <Loader2 className="w-4 h-4 animate-spin text-[#d4af37]" aria-hidden="true" />
+                  <Loader2
+                    className={`w-4 h-4 animate-spin ${isC ? 'text-[#d98a6c]' : activeTab === 'B' ? 'text-[#78b4d6]' : 'text-[#d4af37]'}`}
+                    aria-hidden="true"
+                  />
                   Cargando cartas...
+                </div>
+              ) : isC ? (
+                <div className="divide-y divide-white/8 rounded-2xl border border-white/8 bg-[#13161c] overflow-hidden">
+                  {duoEntries.map((entry) => (
+                    <div
+                      key={entry.profileId}
+                      className="flex items-center justify-between gap-3 px-4 py-3 min-h-[62px]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={[
+                            'w-8 h-8 rounded-lg flex items-center justify-center font-display text-base font-bold tabular-nums shrink-0 border',
+                            entry.occupancy === 2
+                              ? 'bg-[#2c151b] border-[#8f2534]/50 text-[#f09ca7]'
+                              : entry.occupancy === 1
+                                ? 'bg-[#2e2615] border-[#d4af37]/45 text-[#e9cf74]'
+                                : 'bg-[#1a1d24] border-white/10 text-[#9c9890]',
+                          ].join(' ')}
+                        >
+                          {entry.profileId}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-[#f3efe6] truncate">
+                            A: {entry.slotA?.nickname || 'Libre'} · B:{' '}
+                            {entry.slotB?.nickname || 'Libre'}
+                          </p>
+                          <p className="text-xs text-[#8f8c85] tabular-nums">
+                            {entry.occupancy}/2 cupos ocupados
+                          </p>
+                        </div>
+                      </div>
+
+                      {entry.occupancy > 0 && (
+                        <div className="shrink-0">
+                          {confirmReleaseId === entry.profileId ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busyId === entry.profileId}
+                                onClick={() => void handleReleaseOne(entry.profileId)}
+                                className="min-h-[36px] px-2.5 rounded-lg bg-[#8f2534] text-[#f3efe6] text-xs font-semibold hover:bg-[#a62d3f] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                              >
+                                {busyId === entry.profileId ? 'Liberando...' : 'Confirmar'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === entry.profileId}
+                                onClick={() => setConfirmReleaseId(null)}
+                                className="min-h-[36px] px-2 rounded-lg text-[#a6a29a] hover:text-[#f3efe6] text-xs cursor-pointer"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmReleaseId(entry.profileId)}
+                              className="min-h-[38px] px-3 rounded-lg border border-white/12 bg-white/[0.04] hover:border-[#d98a6c]/55 hover:text-[#eba88e] text-xs font-medium text-[#d6d1c8] flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                            >
+                              <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                              Vaciar
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="divide-y divide-white/8 rounded-2xl border border-white/8 bg-[#13161c] overflow-hidden">
@@ -289,9 +432,7 @@ export function AdminModal({ onClose }: AdminModalProps) {
                         </span>
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-[#f3efe6] truncate">
-                            {rec.claimed
-                              ? rec.nickname || 'Sin apodo'
-                              : 'Disponible'}
+                            {rec.claimed ? rec.nickname || 'Sin apodo' : 'Disponible'}
                           </p>
                           <p className="text-xs text-[#8f8c85] tabular-nums">
                             {rec.claimed
@@ -340,7 +481,7 @@ export function AdminModal({ onClose }: AdminModalProps) {
               )}
             </div>
 
-            {/* Footer Reset All */}
+            {/* Footer Reset Active Deck */}
             <div className="p-4 sm:px-6 pb-safe border-t border-white/10 bg-[#1a1d24] shrink-0 space-y-2">
               {!confirmResetAll ? (
                 <button
@@ -350,12 +491,12 @@ export function AdminModal({ onClose }: AdminModalProps) {
                   className="w-full min-h-[48px] px-4 rounded-xl bg-[#2a1419] border border-[#8f2534]/55 text-[#f2b3bc] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#381920] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                  Reiniciar toda la partida
+                  Reiniciar todo el {deckLabel}
                 </button>
               ) : (
                 <div className="space-y-2">
                   <p className="text-xs text-center text-[#f5b4bc]">
-                    ¿Seguro? Esto libera los 20 perfiles para empezar una ronda nueva.
+                    ¿Seguro? Esto libera todas las cartas del {deckLabel} sin afectar a los otros mazos.
                   </p>
                   <div className="grid grid-cols-2 gap-2.5">
                     <button

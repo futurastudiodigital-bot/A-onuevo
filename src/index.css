@@ -8,6 +8,8 @@
   --color-champagne: #d4af37;
   --color-champagne-light: #e9cf74;
   --color-champagne-muted: #9e8332;
+  --color-sapphire: #78b4d6;
+  --color-sapphire-light: #a3d0eb;
   --color-crimson: #7a1f2b;
   --color-crimson-bright: #b83b4a;
   --color-ivory: #f3efe6;
@@ -50,10 +52,40 @@
     linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 100%);
 }
 
+.card-grain-b {
+  background-image: radial-gradient(
+      ellipse at top left,
+      rgba(120, 180, 214, 0.1),
+      transparent 55%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 100%);
+}
+
 /* Subtle gold hairline shimmer border for claimed own card */
 .own-card-ring {
   box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.65),
     0 12px 32px -12px rgba(212, 175, 55, 0.25);
+}
+
+/* Subtle sapphire hairline shimmer border for claimed own card in Mazo B */
+.own-card-ring-b {
+  box-shadow: 0 0 0 1px rgba(120, 180, 214, 0.7),
+    0 12px 32px -12px rgba(120, 180, 214, 0.28);
+}
+
+.card-grain-c {
+  background-image: radial-gradient(
+      ellipse at top left,
+      rgba(217, 138, 108, 0.11),
+      transparent 55%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 100%);
+}
+
+/* Subtle warm copper ring for claimed own duo card in Mazo C */
+.own-card-ring-c {
+  box-shadow: 0 0 0 1px rgba(217, 138, 108, 0.72),
+    0 12px 32px -12px rgba(217, 138, 108, 0.28);
 }
 
 /* Smooth fade-in compositor-only */

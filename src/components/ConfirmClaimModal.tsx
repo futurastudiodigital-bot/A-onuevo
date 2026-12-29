@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { AlertTriangle, Loader2, Lock, X } from 'lucide-react';
+import { DECK_META, type DeckId } from '../data/decks';
 
 const SEAL_IMAGE = '/src/assets/images/secret_seal_emblem_1798562117370.jpg';
 
 interface ConfirmClaimModalProps {
   profileId: number;
+  deckId?: DeckId;
   teaserTitle?: string;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -14,6 +16,7 @@ interface ConfirmClaimModalProps {
 
 export function ConfirmClaimModal({
   profileId,
+  deckId = 'A',
   teaserTitle,
   isSubmitting,
   errorMessage,
@@ -22,6 +25,9 @@ export function ConfirmClaimModal({
 }: ConfirmClaimModalProps) {
   const [nickname, setNickname] = useState('');
   const [sealFailed, setSealFailed] = useState(false);
+
+  const isB = deckId === 'B';
+  const deckMeta = DECK_META[deckId];
 
   return (
     <div
@@ -34,7 +40,10 @@ export function ConfirmClaimModal({
       }}
     >
       <div
-        className="animate-modal relative w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#1a1d24] border-t sm:border border-[#d4af37]/30 p-6 pb-safe shadow-2xl"
+        className={[
+          'animate-modal relative w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#1a1d24] border-t sm:border p-6 pb-safe shadow-2xl',
+          isB ? 'border-[#78b4d6]/35' : 'border-[#d4af37]/30',
+        ].join(' ')}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile grab handle */}
@@ -55,22 +64,38 @@ export function ConfirmClaimModal({
 
         {/* Seal + heading */}
         <div className="flex flex-col items-center text-center pt-1">
-          <div className="w-16 h-16 rounded-2xl overflow-hidden border border-[#d4af37]/35 bg-[#0f1115] mb-4 flex items-center justify-center">
+          <div
+            className={[
+              'w-16 h-16 rounded-2xl overflow-hidden border bg-[#0f1115] mb-4 flex items-center justify-center',
+              isB ? 'border-[#78b4d6]/40' : 'border-[#d4af37]/35',
+            ].join(' ')}
+          >
             {!sealFailed ? (
               <img
                 src={SEAL_IMAGE}
                 alt="Sello secreto"
                 referrerPolicy="no-referrer"
                 onError={() => setSealFailed(true)}
-                className="w-full h-full object-cover"
+                className={[
+                  'w-full h-full object-cover',
+                  isB ? 'hue-rotate-[165deg] saturate-75' : '',
+                ].join(' ')}
               />
             ) : (
-              <Lock className="w-7 h-7 text-[#d4af37]" aria-hidden="true" />
+              <Lock
+                className={`w-7 h-7 ${isB ? 'text-[#78b4d6]' : 'text-[#d4af37]'}`}
+                aria-hidden="true"
+              />
             )}
           </div>
 
-          <p className="text-xs font-medium text-[#d4af37] tracking-wide mb-1 tabular-nums">
-            Carta N.º {profileId}
+          <p
+            className={[
+              'text-xs font-medium tracking-wide mb-1 tabular-nums',
+              isB ? 'text-[#a3d0eb]' : 'text-[#d4af37]',
+            ].join(' ')}
+          >
+            {deckMeta.label} · Carta N.º {profileId}
             {teaserTitle ? ` · ${teaserTitle}` : ''}
           </p>
           <h2
@@ -84,7 +109,9 @@ export function ConfirmClaimModal({
             <strong className="text-[#f3efe6] font-semibold">
               nadie más va a poder elegirlo ni verlo
             </strong>
-            . Guardamos tu llave secreta en este celular para que puedas volver a tus misiones durante la cena.
+            . Tampoco vas a poder cambiar tu carta en el{' '}
+            <strong className="text-[#f3efe6] font-semibold">{deckMeta.label}</strong>{' '}
+            (tu elección del {isB ? 'Mazo A' : 'Mazo B'} sigue independiente).
           </p>
         </div>
 
@@ -112,7 +139,12 @@ export function ConfirmClaimModal({
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
               disabled={isSubmitting}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-[#0f1115] border border-white/15 text-[#f3efe6] placeholder:text-[#6f6c66] text-base focus:outline-none focus:border-[#d4af37] focus:ring-1 focus:ring-[#d4af37] transition-colors disabled:opacity-50"
+              className={[
+                'w-full min-h-[48px] px-4 rounded-xl bg-[#0f1115] border border-white/15 text-[#f3efe6] placeholder:text-[#6f6c66] text-base focus:outline-none focus:ring-1 transition-colors disabled:opacity-50',
+                isB
+                  ? 'focus:border-[#78b4d6] focus:ring-[#78b4d6]'
+                  : 'focus:border-[#d4af37] focus:ring-[#d4af37]',
+              ].join(' ')}
             />
           </div>
 
@@ -130,15 +162,22 @@ export function ConfirmClaimModal({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full min-h-[52px] px-5 rounded-xl bg-[#d4af37] text-[#0f1115] font-bold text-sm sm:text-[15px] tracking-wide flex items-center justify-center gap-2 hover:bg-[#e9cf74] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-70 disabled:cursor-wait"
+              className={[
+                'w-full min-h-[52px] px-5 rounded-xl text-[#0f1115] font-bold text-sm sm:text-[15px] tracking-wide flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-70 disabled:cursor-wait',
+                isB
+                  ? 'bg-[#78b4d6] hover:bg-[#99cce8]'
+                  : 'bg-[#d4af37] hover:bg-[#e9cf74]',
+              ].join(' ')}
             >
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   Bloqueando perfil...
                 </>
+              ) : isB ? (
+                'ELEGIR Y VER MIS 5 PALABRAS'
               ) : (
-                'ELEGIR ESTE PERFIL Y VER MIS MISIONES'
+                'ELEGIR Y VER MIS 5 MISIONES'
               )}
             </button>
 

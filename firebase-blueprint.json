@@ -2,7 +2,7 @@
   "entities": {
     "DeckProfileStatus": {
       "title": "DeckProfileStatus",
-      "description": "Public lock status for each of the 20 mystery cards in Deck A (no secret claimToken or nickname exposed).",
+      "description": "Public lock status for each of the 20 mystery cards in a deck (Deck A or Deck B; no secret claimToken or nickname exposed).",
       "type": "object",
       "properties": {
         "id": {
@@ -42,7 +42,7 @@
         },
         "claimHash": {
           "type": "string",
-          "description": "SHA-256 hex digest matching the public deckA_status document.",
+          "description": "SHA-256 hex digest matching the public deck status document.",
           "maxLength": 64,
           "minLength": 16
         },
@@ -63,16 +63,102 @@
         }
       },
       "required": ["id", "claimHash", "nickname", "claimedAt", "updatedAt"]
+    },
+    "DeckCDuoStatus": {
+      "title": "DeckCDuoStatus",
+      "description": "Public occupancy status for each of the 8 duo profiles in Deck C (0/2, 1/2, 2/2; NO player names stored here).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "Duo profile number from 1 to 8."
+        },
+        "slotAHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of Rol A's local claimToken UUID (empty string when open).",
+          "maxLength": 64
+        },
+        "slotBHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of Rol B's local claimToken UUID (empty string when open).",
+          "maxLength": 64
+        },
+        "occupancy": {
+          "type": "integer",
+          "description": "Number of occupied slots (0, 1, or 2)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last status change."
+        }
+      },
+      "required": ["id", "slotAHash", "slotBHash", "occupancy", "updatedAt"]
+    },
+    "DeckCDuoSlot": {
+      "title": "DeckCDuoSlot",
+      "description": "Private slot record for a single player (Rol A or Rol B) in a Deck C duo profile, used for real-time partner reveal and round reveal.",
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "type": "integer",
+          "description": "Duo profile number from 1 to 8."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["A", "B"],
+          "description": "Assigned role within the duo."
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Player's display name or nickname shared with their partner and in the end-of-round reveal.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "claimHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest matching slotAHash or slotBHash in deckC_status.",
+          "minLength": 16,
+          "maxLength": 64
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the slot was claimed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last slot update."
+        }
+      },
+      "required": ["profileId", "role", "nickname", "claimHash", "claimedAt", "updatedAt"]
     }
   },
   "firestore": {
     "/deckA_status/{profileId}": {
       "schema": { "$ref": "#/entities/DeckProfileStatus" },
-      "description": "Public real-time status docs (1-20) for locking mystery cards across devices."
+      "description": "Public real-time status docs (1-20) for locking Deck A mystery cards across devices."
     },
     "/deckA_claims/{profileId}": {
       "schema": { "$ref": "#/entities/DeckProfileClaim" },
-      "description": "Claim metadata docs (1-20) storing optional player nickname and hash, created atomically with deckA_status."
+      "description": "Claim metadata docs (1-20) for Deck A storing optional player nickname and hash, created atomically with deckA_status."
+    },
+    "/deckB_status/{profileId}": {
+      "schema": { "$ref": "#/entities/DeckProfileStatus" },
+      "description": "Public real-time status docs (1-20) for locking Deck B mystery cards across devices."
+    },
+    "/deckB_claims/{profileId}": {
+      "schema": { "$ref": "#/entities/DeckProfileClaim" },
+      "description": "Claim metadata docs (1-20) for Deck B storing optional player nickname and hash, created atomically with deckB_status."
+    },
+    "/deckC_status/{profileId}": {
+      "schema": { "$ref": "#/entities/DeckCDuoStatus" },
+      "description": "Public real-time occupancy docs (1-8) for Deck C duos (0/2, 1/2, 2/2) with zero player names exposed."
+    },
+    "/deckC_slots/{slotId}": {
+      "schema": { "$ref": "#/entities/DeckCDuoSlot" },
+      "description": "Slot documents ({profileId}_A / {profileId}_B) storing player names for real-time partner reveal and round reveal."
     }
   }
 }

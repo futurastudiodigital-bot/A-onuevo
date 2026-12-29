@@ -1,11 +1,15 @@
 export type MissionDifficulty = 'facil' | 'media' | 'dificil';
 
+export type DeckId = 'A' | 'B';
+
 export interface Mission {
   id: string;
   order: 1 | 2 | 3 | 4 | 5;
   difficulty: MissionDifficulty;
   points: 1 | 2 | 3;
   title: string;
+  word?: string;
+  definition?: string;
   description: string;
   tip: string;
   validationRule: string;

@@ -1,4 +1,4 @@
-import { EyeOff, ShieldCheck, Trophy, Users, X } from 'lucide-react';
+import { EyeOff, MessageSquareQuote, ShieldCheck, Theater, Trophy, Users, X } from 'lucide-react';
 
 interface RulesModalProps {
   onClose: () => void;
@@ -14,13 +14,13 @@ export function RulesModal({ onClose }: RulesModalProps) {
       onClick={onClose}
     >
       <div
-        className="animate-modal relative w-full sm:max-w-lg max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#1a1d24] border-t sm:border border-[#d4af37]/30 shadow-2xl overflow-hidden"
+        className="animate-modal relative w-full sm:max-w-xl max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#1a1d24] border-t sm:border border-[#d4af37]/30 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-6 pt-5 pb-4 border-b border-white/10 shrink-0">
           <div>
-            <p className="text-xs font-medium text-[#d4af37]">Mazo A · Año Nuevo</p>
+            <p className="text-xs font-medium text-[#d4af37]">Mazos A, B y C · Año Nuevo</p>
             <h2
               id="rules-modal-title"
               className="font-display text-2xl font-semibold text-[#f3efe6]"
@@ -40,6 +40,37 @@ export function RulesModal({ onClose }: RulesModalProps) {
 
         {/* Scrollable Body */}
         <div className="p-6 space-y-6 overflow-y-auto text-sm sm:text-[15px] text-[#d6d1c8] leading-relaxed">
+          {/* Three decks overview */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-2xl bg-[#161511] border border-[#d4af37]/30 p-3.5 space-y-1">
+              <div className="flex items-center gap-1.5 text-[#e9cf74] font-semibold text-xs sm:text-sm">
+                <Theater className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Mazo A
+              </div>
+              <p className="text-xs text-[#cbc6bc] leading-relaxed">
+                Individual. 5 misiones físicas o de actitud (1 al 20).
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#11161b] border border-[#78b4d6]/30 p-3.5 space-y-1">
+              <div className="flex items-center gap-1.5 text-[#a3d0eb] font-semibold text-xs sm:text-sm">
+                <MessageSquareQuote className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Mazo B
+              </div>
+              <p className="text-xs text-[#cbc6bc] leading-relaxed">
+                Individual. 5 palabras raras para colar en charlas (1 al 20).
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#1d1512] border border-[#d98a6c]/35 p-3.5 space-y-1">
+              <div className="flex items-center gap-1.5 text-[#eba88e] font-semibold text-xs sm:text-sm">
+                <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Mazo C
+              </div>
+              <p className="text-xs text-[#cbc6bc] leading-relaxed">
+                En pareja. 8 perfiles (2 cupos c/u) con compañero conocido.
+              </p>
+            </div>
+          </div>
+
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-[#f3efe6] font-semibold">
               <Users className="w-4 h-4 text-[#d4af37]" aria-hidden="true" />
@@ -47,16 +78,16 @@ export function RulesModal({ onClose }: RulesModalProps) {
             </div>
             <ol className="space-y-2.5 list-decimal list-inside text-[#cbc6bc]">
               <li>
-                Cada jugador elige <strong className="text-[#f3efe6]">una sola carta disponible</strong> del 1 al 20. Apenas la confirmás, queda bloqueada para todos los demás celulares.
+                En <strong className="text-[#f3efe6]">Mazo A y B</strong>, cada jugador elige una sola carta por mazo. Apenas confirmás, queda bloqueada en tiempo real para el resto.
               </li>
               <li>
-                Leé tu rol secreto y tus 5 misiones. Podés cerrar la pestaña y volver a abrir el link desde tu mismo celular cuando quieras.
+                En <strong className="text-[#f3efe6]">Mazo C (Duplas Conocidas)</strong>, dos jugadores eligen el mismo número del 1 al 8 e ingresan su nombre (Rol A y Rol B). La pantalla general muestra solo 0/2, 1/2 o 2/2.
               </li>
               <li>
-                Durante la cena o sobremesa, cumplí tus misiones con naturalidad y sin delatarte. Marcá las que vayas logrando en tu checklist privado.
+                Apenas ambos ocupan un perfil del Mazo C, la app revela en tiempo real el nombre de su compañero para que actúen coordinados.
               </li>
               <li>
-                Al cierre, hagan la ronda de acusaciones y revelen sus cartas para validar cada misión en voz alta.
+                Al cierre, revelen cartas y duplas (desde el botón <strong className="text-[#f3efe6]">Cierre de ronda</strong> en Mazo C) para validar cada misión en voz alta.
               </li>
             </ol>
           </div>
@@ -68,20 +99,16 @@ export function RulesModal({ onClose }: RulesModalProps) {
             </div>
             <div className="divide-y divide-white/8 rounded-2xl bg-[#13161c] border border-white/8 overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3">
-                <span className="text-[#86d2a4] font-medium">Misión Fácil</span>
+                <span className="text-[#86d2a4] font-medium">Fácil</span>
                 <span className="font-semibold text-[#f3efe6] tabular-nums">1 pt</span>
               </div>
               <div className="flex items-center justify-between px-4 py-3">
-                <span className="text-[#e9cf74] font-medium">Misión Media</span>
+                <span className="text-[#e9cf74] font-medium">Media</span>
                 <span className="font-semibold text-[#f3efe6] tabular-nums">2 pts</span>
               </div>
               <div className="flex items-center justify-between px-4 py-3">
-                <span className="text-[#f09ca7] font-medium">Misión Difícil</span>
+                <span className="text-[#f09ca7] font-medium">Difícil</span>
                 <span className="font-semibold text-[#f3efe6] tabular-nums">3 pts</span>
-              </div>
-              <div className="flex items-center justify-between px-4 py-3">
-                <span className="text-[#f3efe6] font-medium">Acusación correcta</span>
-                <span className="font-semibold text-[#d4af37] tabular-nums">+1 pt</span>
               </div>
             </div>
           </div>
@@ -92,7 +119,7 @@ export function RulesModal({ onClose }: RulesModalProps) {
               <span>Código de honor</span>
             </div>
             <p className="text-[#cbc6bc]">
-              Prohibido mirar pantallas ajenas o entrar a números que no elegiste. Si alguien pasa cerca de tu celular, usá el botón{' '}
+              Prohibido mirar pantallas ajenas o entrar a perfiles que no elegiste. Si alguien pasa cerca de tu celular, usá{' '}
               <span className="inline-flex items-center gap-1 text-[#f3efe6] font-medium">
                 <EyeOff className="w-3.5 h-3.5 text-[#d4af37]" aria-hidden="true" />
                 Ocultar pantalla rápido

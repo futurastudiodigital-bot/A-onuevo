@@ -23,6 +23,20 @@ service cloud.firestore {
         && profileId.matches('^(20|1[0-9]|[1-9])$');
     }
 
+    // Strict ID guard for Deck C duos: only "1" through "8"
+    function isValidDuoProfileId(profileId) {
+      return profileId is string
+        && profileId.size() == 1
+        && profileId.matches('^[1-8]$');
+    }
+
+    // Strict slot doc ID guard for Deck C: "{1..8}_{A|B}"
+    function isValidDuoSlotId(slotId) {
+      return slotId is string
+        && slotId.size() == 3
+        && slotId.matches('^[1-8]_[AB]$');
+    }
+
     function isValidClaimHash(h) {
       return h is string
         && h.size() >= 16
@@ -67,18 +81,54 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidDeckCStatus(data, profileId) {
+      return data.keys().hasAll(['id', 'slotAHash', 'slotBHash', 'occupancy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'slotAHash', 'slotBHash', 'occupancy', 'updatedAt'])
+        && data.id is int
+        && data.id >= 1
+        && data.id <= 8
+        && string(data.id) == profileId
+        && data.slotAHash is string
+        && data.slotAHash.size() <= 64
+        && (data.slotAHash == '' || isValidClaimHash(data.slotAHash))
+        && data.slotBHash is string
+        && data.slotBHash.size() <= 64
+        && (data.slotBHash == '' || isValidClaimHash(data.slotBHash))
+        && data.occupancy is int
+        && data.occupancy == ((data.slotAHash != '' ? 1 : 0) + (data.slotBHash != '' ? 1 : 0))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidDeckCSlot(data, slotId) {
+      return data.keys().hasAll(['profileId', 'role', 'nickname', 'claimHash', 'claimedAt', 'updatedAt'])
+        && data.keys().hasOnly(['profileId', 'role', 'nickname', 'claimHash', 'claimedAt', 'updatedAt'])
+        && data.profileId is int
+        && data.profileId >= 1
+        && data.profileId <= 8
+        && data.role is string
+        && (data.role == 'A' || data.role == 'B')
+        && (string(data.profileId) + '_' + data.role) == slotId
+        && data.nickname is string
+        && data.nickname.size() >= 1
+        && data.nickname.size() <= 40
+        && isValidClaimHash(data.claimHash)
+        && data.claimedAt == request.time
+        && data.updatedAt == request.time;
+    }
+
     // Startup connectivity check document
     match /test/{docId} {
       allow get: if docId == 'connection';
     }
 
-    // Public deck status (1-20): NO raw claimToken, NO nickname exposed here
+    // =========================================================================
+    // MAZO A — Actitud y misiones físicas
+    // =========================================================================
+
     match /deckA_status/{profileId} {
-      // Allow real-time list of the 20 public status cards (id, claimed, claimHash, claimedAt, updatedAt)
       allow list: if resource.data.id >= 1 && resource.data.id <= 20;
       allow get: if isValidProfileId(profileId);
 
-      // Action 1: First-time claim directly from an uninitialized document (atomic with deckA_claims)
       allow create: if isValidProfileId(profileId)
         && isValidStatus(incoming(), profileId)
         && (
@@ -92,16 +142,11 @@ service cloud.firestore {
           )
         );
 
-      // Action-based update:
-      // - Claim: strictly false -> true, atomically creating deckA_claims with matching hash
-      // - Release (Host Reset): strictly true -> false, atomically deleting deckA_claims
-      // - Re-claiming or overwriting an already claimed card (true -> true) is FORBIDDEN
       allow update: if isValidProfileId(profileId)
         && isValidStatus(incoming(), profileId)
         && incoming().id == existing().id
         && incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimHash', 'claimedAt', 'updatedAt'])
         && (
-          // Action: Claim available profile
           (
             existing().claimed == false
             && incoming().claimed == true
@@ -110,7 +155,6 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/deckA_claims/$(profileId)).data.claimHash == incoming().claimHash
           )
           ||
-          // Action: Release profile (host admin reset/unlock)
           (
             existing().claimed == true
             && incoming().claimed == false
@@ -123,26 +167,196 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Claim metadata (1-20): optional nickname + claimHash (atomic with deckA_status)
     match /deckA_claims/{profileId} {
-      // Used by host admin panel to view nicknames and claim timestamps
       allow list: if resource.data.id >= 1 && resource.data.id <= 20;
       allow get: if isValidProfileId(profileId);
 
-      // Only creatable when no claim exists yet AND status becomes claimed with matching hash
       allow create: if isValidProfileId(profileId)
         && isValidClaim(incoming(), profileId)
         && existsAfter(/databases/$(database)/documents/deckA_status/$(profileId))
         && getAfter(/databases/$(database)/documents/deckA_status/$(profileId)).data.claimed == true
         && getAfter(/databases/$(database)/documents/deckA_status/$(profileId)).data.claimHash == incoming().claimHash;
 
-      // Claims are immutable once created (cannot overwrite another player's claim)
       allow update: if false;
 
-      // Deletable only when deckA_status is released back to claimed == false in the same transaction/batch
       allow delete: if isValidProfileId(profileId)
         && existsAfter(/databases/$(database)/documents/deckA_status/$(profileId))
         && getAfter(/databases/$(database)/documents/deckA_status/$(profileId)).data.claimed == false;
+    }
+
+    // =========================================================================
+    // MAZO B — Palabras raras y sofisticadas
+    // =========================================================================
+
+    match /deckB_status/{profileId} {
+      allow list: if resource.data.id >= 1 && resource.data.id <= 20;
+      allow get: if isValidProfileId(profileId);
+
+      allow create: if isValidProfileId(profileId)
+        && isValidStatus(incoming(), profileId)
+        && (
+          (incoming().claimed == false)
+          ||
+          (
+            incoming().claimed == true
+            && incoming().claimedAt == request.time
+            && existsAfter(/databases/$(database)/documents/deckB_claims/$(profileId))
+            && getAfter(/databases/$(database)/documents/deckB_claims/$(profileId)).data.claimHash == incoming().claimHash
+          )
+        );
+
+      allow update: if isValidProfileId(profileId)
+        && isValidStatus(incoming(), profileId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimHash', 'claimedAt', 'updatedAt'])
+        && (
+          (
+            existing().claimed == false
+            && incoming().claimed == true
+            && incoming().claimedAt == request.time
+            && existsAfter(/databases/$(database)/documents/deckB_claims/$(profileId))
+            && getAfter(/databases/$(database)/documents/deckB_claims/$(profileId)).data.claimHash == incoming().claimHash
+          )
+          ||
+          (
+            existing().claimed == true
+            && incoming().claimed == false
+            && incoming().claimHash == ''
+            && incoming().claimedAt == null
+            && !existsAfter(/databases/$(database)/documents/deckB_claims/$(profileId))
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /deckB_claims/{profileId} {
+      allow list: if resource.data.id >= 1 && resource.data.id <= 20;
+      allow get: if isValidProfileId(profileId);
+
+      allow create: if isValidProfileId(profileId)
+        && isValidClaim(incoming(), profileId)
+        && existsAfter(/databases/$(database)/documents/deckB_status/$(profileId))
+        && getAfter(/databases/$(database)/documents/deckB_status/$(profileId)).data.claimed == true
+        && getAfter(/databases/$(database)/documents/deckB_status/$(profileId)).data.claimHash == incoming().claimHash;
+
+      allow update: if false;
+
+      allow delete: if isValidProfileId(profileId)
+        && existsAfter(/databases/$(database)/documents/deckB_status/$(profileId))
+        && getAfter(/databases/$(database)/documents/deckB_status/$(profileId)).data.claimed == false;
+    }
+
+    // =========================================================================
+    // MAZO C — Duplas Conocidas (8 perfiles, 2 cupos c/u: Rol A y Rol B)
+    // =========================================================================
+
+    // Public duo occupancy status (1-8): ZERO player names stored here
+    match /deckC_status/{profileId} {
+      allow list: if resource.data.id >= 1 && resource.data.id <= 8;
+      allow get: if isValidDuoProfileId(profileId);
+
+      allow create: if isValidDuoProfileId(profileId)
+        && isValidDeckCStatus(incoming(), profileId)
+        && (
+          (incoming().occupancy == 0)
+          ||
+          (
+            incoming().occupancy == 1
+            && incoming().slotAHash != ''
+            && incoming().slotBHash == ''
+            && existsAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_A'))
+            && getAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_A')).data.claimHash == incoming().slotAHash
+          )
+          ||
+          (
+            incoming().occupancy == 1
+            && incoming().slotBHash != ''
+            && incoming().slotAHash == ''
+            && existsAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_B'))
+            && getAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_B')).data.claimHash == incoming().slotBHash
+          )
+        );
+
+      allow update: if isValidDuoProfileId(profileId)
+        && isValidDeckCStatus(incoming(), profileId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slotAHash', 'slotBHash', 'occupancy', 'updatedAt'])
+        && (
+          // Action 1: Join open Rol A
+          (
+            existing().slotAHash == ''
+            && incoming().slotAHash != ''
+            && incoming().slotBHash == existing().slotBHash
+            && existsAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_A'))
+            && getAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_A')).data.claimHash == incoming().slotAHash
+          )
+          ||
+          // Action 2: Join open Rol B
+          (
+            existing().slotBHash == ''
+            && incoming().slotBHash != ''
+            && incoming().slotAHash == existing().slotAHash
+            && existsAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_B'))
+            && getAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_B')).data.claimHash == incoming().slotBHash
+          )
+          ||
+          // Action 3: Leave Rol A
+          (
+            existing().slotAHash != ''
+            && incoming().slotAHash == ''
+            && incoming().slotBHash == existing().slotBHash
+            && !existsAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_A'))
+          )
+          ||
+          // Action 4: Leave Rol B
+          (
+            existing().slotBHash != ''
+            && incoming().slotBHash == ''
+            && incoming().slotAHash == existing().slotAHash
+            && !existsAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_B'))
+          )
+          ||
+          // Action 5: Full profile release / round reset
+          (
+            incoming().occupancy == 0
+            && incoming().slotAHash == ''
+            && incoming().slotBHash == ''
+            && !existsAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_A'))
+            && !existsAfter(/databases/$(database)/documents/deckC_slots/$(profileId + '_B'))
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Slot documents ({profileId}_A / {profileId}_B): read for partner reveal & end-of-round reveal
+    match /deckC_slots/{slotId} {
+      allow list: if resource.data.profileId >= 1 && resource.data.profileId <= 8;
+      allow get: if isValidDuoSlotId(slotId);
+
+      allow create: if isValidDuoSlotId(slotId)
+        && isValidDeckCSlot(incoming(), slotId)
+        && existsAfter(/databases/$(database)/documents/deckC_status/$(string(incoming().profileId)))
+        && (
+          (incoming().role == 'A'
+            && getAfter(/databases/$(database)/documents/deckC_status/$(string(incoming().profileId))).data.slotAHash == incoming().claimHash)
+          ||
+          (incoming().role == 'B'
+            && getAfter(/databases/$(database)/documents/deckC_status/$(string(incoming().profileId))).data.slotBHash == incoming().claimHash)
+        );
+
+      allow update: if false;
+
+      allow delete: if isValidDuoSlotId(slotId)
+        && existsAfter(/databases/$(database)/documents/deckC_status/$(string(existing().profileId)))
+        && (
+          (existing().role == 'A'
+            && getAfter(/databases/$(database)/documents/deckC_status/$(string(existing().profileId))).data.slotAHash == '')
+          ||
+          (existing().role == 'B'
+            && getAfter(/databases/$(database)/documents/deckC_status/$(string(existing().profileId))).data.slotBHash == '')
+        );
     }
   }
 }
