@@ -157,7 +157,7 @@ export function DuoProfileView({ claim, onLeftDuo, onBackHome }: DuoProfileViewP
 
       <main className="w-full max-w-4xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 space-y-6 animate-settle">
         {/* Profile Header + Real-time Partner Card */}
-        <section className="rounded-3xl bg-[#1a1d24] border border-[#d98a6c]/35 p-6 sm:p-8 card-grain-c space-y-5">
+        <section className="rounded-3xl bg-[#1a1d24] border border-[#d98a6c]/35 p-5 sm:p-8 card-grain-c space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-medium text-[#eba88e]">
@@ -185,30 +185,43 @@ export function DuoProfileView({ claim, onLeftDuo, onBackHome }: DuoProfileViewP
 
           {/* Live Partner Reveal Status */}
           {partnerSlot ? (
-            <div className="rounded-2xl bg-[#1a2822]/80 border border-[#5ab883]/45 p-4 flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#2e7d52]/25 border border-[#5ab883]/50 flex items-center justify-center shrink-0">
+            <div className="rounded-2xl bg-[#1a2822]/80 border border-[#5ab883]/45 p-4 flex items-start sm:items-center gap-3.5">
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#2e7d52]/25 border border-[#5ab883]/50 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
                 <Users className="w-5 h-5 text-[#86d2a4]" aria-hidden="true" />
               </div>
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-xs font-medium text-[#86d2a4]">
-                  ¡Dupla completa! · Vos sos {claim.nickname} (Rol {claim.role})
-                </p>
-                <p className="text-base sm:text-lg font-semibold text-[#f3efe6] truncate">
-                  Tu compañero de dupla es: {partnerSlot.nickname}
-                </p>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#86d2a4]">
+                    ¡Dupla completa!
+                  </p>
+                  <p className="text-xs text-[#b7cfc2] break-words leading-snug">
+                    Vos sos {claim.nickname}{' '}
+                    <span className="whitespace-nowrap">(Rol {claim.role})</span>
+                  </p>
+                </div>
+                <div className="pt-1 border-t border-[#5ab883]/20 space-y-0.5">
+                  <p className="text-xs sm:text-sm text-[#c7d7cf]">
+                    Tu compañero de dupla es:
+                  </p>
+                  <p className="text-lg sm:text-xl font-bold text-[#f3efe6] break-words leading-snug">
+                    {partnerSlot.nickname}
+                  </p>
+                </div>
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl bg-[#261f14]/80 border border-[#d4af37]/35 p-4 flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/35 flex items-center justify-center shrink-0">
+            <div className="rounded-2xl bg-[#261f14]/80 border border-[#d4af37]/35 p-4 flex items-start sm:items-center gap-3.5">
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/35 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
                 <Clock className="w-5 h-5 text-[#e9cf74] animate-pulse" aria-hidden="true" />
               </div>
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-xs font-medium text-[#e9cf74]">
-                  Vos sos {claim.nickname} (Rol {claim.role})
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-xs font-medium text-[#e9cf74] break-words leading-snug">
+                  Vos sos {claim.nickname}{' '}
+                  <span className="whitespace-nowrap">(Rol {claim.role})</span>
                 </p>
-                <p className="text-sm sm:text-[15px] font-medium text-[#f3efe6]">
-                  Esperando a tu compañero (Rol {partnerRole})...
+                <p className="text-sm sm:text-[15px] font-medium text-[#f3efe6] leading-snug">
+                  Esperando a tu compañero{' '}
+                  <span className="whitespace-nowrap">(Rol {partnerRole})...</span>
                 </p>
               </div>
             </div>
@@ -217,7 +230,7 @@ export function DuoProfileView({ claim, onLeftDuo, onBackHome }: DuoProfileViewP
 
         {/* 3 Cooperative Missions */}
         <section aria-label="Misiones cooperativas de la dupla" className="space-y-4 sm:space-y-5">
-          <div className="flex items-center justify-between px-1">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 px-1">
             <h2 className="text-sm font-semibold text-[#eba88e] tracking-wide">
               Sus 3 misiones en pareja
             </h2>
