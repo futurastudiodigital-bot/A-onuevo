@@ -16,6 +16,7 @@ import {
 } from '../data/mazoA';
 import {
   claimProfile,
+  DeviceAlreadyHasProfileError,
   ProfileAlreadyClaimedError,
   verifyOwnershipForProfile,
   type ProfilePublicStatus,
@@ -27,6 +28,9 @@ interface ProfileViewProps {
   profileId: number;
   status: ProfilePublicStatus | undefined;
   statusLoaded: boolean;
+  ownedProfileId: number | null;
+  onProfileClaimed: (id: number) => void;
+  onGoToProfile: (id: number) => void;
   onBackHome: () => void;
 }
 
@@ -34,11 +38,14 @@ export function ProfileView({
   profileId,
   status,
   statusLoaded,
+  ownedProfileId,
+  onProfileClaimed,
+  onGoToProfile,
   onBackHome,
 }: ProfileViewProps) {
   const profile = getProfileById(profileId);
   const [authState, setAuthState] = useState<
-    'checking' | 'owner' | 'blocked' | 'unclaimed'
+    'checking' | 'owner' | 'blocked' | 'alreadyHasOther' | 'unclaimed'
   >('checking');
   const [completedMap, setCompletedMap] = useState<Record<string, boolean>>({});
   const [expandedTips, setExpandedTips] = useState<Record<string, boolean>>({});
@@ -60,6 +67,11 @@ export function ProfileView({
     let active = true;
     async function check() {
       if (!profile) return;
+      if (ownedProfileId !== null && ownedProfileId !== profileId) {
+        setAuthState('alreadyHasOther');
+        setShowClaimModal(false);
+        return;
+      }
       if (!statusLoaded && !status) {
         setAuthState('checking');
         return;
@@ -80,7 +92,7 @@ export function ProfileView({
     return () => {
       active = false;
     };
-  }, [profileId, status, statusLoaded, profile]);
+  }, [profileId, status, statusLoaded, profile, ownedProfileId]);
 
   const handleToggleMission = (mission: Mission) => {
     const nextValue = !completedMap[mission.id];
@@ -96,14 +108,24 @@ export function ProfileView({
   };
 
   const handleClaimConfirm = async (nickname: string) => {
+    if (ownedProfileId !== null && ownedProfileId !== profileId) {
+      setShowClaimModal(false);
+      setAuthState('alreadyHasOther');
+      return;
+    }
     setIsClaiming(true);
     setClaimError(null);
     try {
       await claimProfile(profileId, nickname);
+      onProfileClaimed(profileId);
       setAuthState('owner');
       setShowClaimModal(false);
     } catch (error) {
-      if (error instanceof ProfileAlreadyClaimedError) {
+      if (error instanceof DeviceAlreadyHasProfileError) {
+        onProfileClaimed(error.existingProfileId);
+        setShowClaimModal(false);
+        setAuthState('alreadyHasOther');
+      } else if (error instanceof ProfileAlreadyClaimedError) {
         setAuthState('blocked');
         setShowClaimModal(false);
       } else {
@@ -147,6 +169,49 @@ export function ProfileView({
       <div className="min-h-dvh bg-[#0f1115] flex flex-col items-center justify-center p-6 text-center gap-4">
         <Loader2 className="w-7 h-7 text-[#d4af37] animate-spin" aria-hidden="true" />
         <p className="text-sm text-[#c7c2b8]">Verificando llave secreta del perfil {profileId}...</p>
+      </div>
+    );
+  }
+
+  // Blocked view: player already owns a different profile on this device
+  if (authState === 'alreadyHasOther' && ownedProfileId !== null) {
+    return (
+      <div className="min-h-dvh bg-[#0f1115] flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-3xl bg-[#1a1d24] border border-[#d4af37]/35 p-7 sm:p-8 text-center space-y-5 animate-settle shadow-2xl">
+          <div className="mx-auto w-14 h-14 rounded-2xl bg-[#2a2210] border border-[#d4af37]/45 flex items-center justify-center">
+            <Lock className="w-7 h-7 text-[#e9cf74]" aria-hidden="true" />
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-[#d4af37] tracking-wide tabular-nums">
+              Perfil {profileId} · Bloqueado en este celular
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#f3efe6] text-balance">
+              Ya elegiste tu perfil
+            </h1>
+          </div>
+
+          <p className="text-[15px] text-[#d6d1c8] leading-relaxed">
+            En este celular ya tenés asignado el <strong className="text-[#f3efe6]">Perfil N.º {ownedProfileId}</strong>. No podés elegir un segundo perfil ni cambiarlo durante esta partida.
+          </p>
+
+          <div className="space-y-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => onGoToProfile(ownedProfileId)}
+              className="w-full min-h-[50px] px-5 rounded-xl bg-[#d4af37] text-[#0f1115] font-bold text-sm tracking-wide flex items-center justify-center gap-2 hover:bg-[#e9cf74] active:scale-[0.98] transition-all cursor-pointer"
+            >
+              Ir a mi Perfil N.º {ownedProfileId}
+            </button>
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="w-full min-h-[44px] px-4 rounded-xl text-[#c7c2b8] hover:text-[#f3efe6] hover:bg-white/5 text-sm font-medium transition-colors cursor-pointer"
+            >
+              Volver al inicio
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

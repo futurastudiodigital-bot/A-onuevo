@@ -9,6 +9,7 @@ import { RulesModal } from './components/RulesModal';
 import { hashClaimToken } from './lib/crypto';
 import {
   claimProfile,
+  DeviceAlreadyHasProfileError,
   isUsingDemoMode,
   ProfileAlreadyClaimedError,
   subscribeDeckStatus,
@@ -131,11 +132,18 @@ function PintaBardoApp() {
     };
   }, [statuses]);
 
+  const firstOwnedId = useMemo(() => {
+    const arr = Array.from(ownedIds).sort((a, b) => a - b);
+    return arr.length > 0 ? arr[0] : null;
+  }, [ownedIds]);
+
   const handleCardSelect = useCallback(
     (id: number) => {
       const status = statuses[id];
-      if (ownedIds.has(id)) {
-        navigateToProfile(id);
+      if (firstOwnedId !== null) {
+        if (id === firstOwnedId) {
+          navigateToProfile(id);
+        }
         return;
       }
       if (status?.claimed) {
@@ -145,26 +153,31 @@ function PintaBardoApp() {
       setClaimError(null);
       setSelectedForClaim(id);
     },
-    [statuses, ownedIds]
+    [statuses, firstOwnedId]
   );
 
   const handleConfirmClaim = useCallback(
     async (nickname: string) => {
       if (!selectedForClaim) return;
       const targetId = selectedForClaim;
+      if (firstOwnedId !== null && firstOwnedId !== targetId) {
+        setSelectedForClaim(null);
+        navigateToProfile(firstOwnedId);
+        return;
+      }
       setIsClaiming(true);
       setClaimError(null);
       try {
         await claimProfile(targetId, nickname);
-        setOwnedIds((prev) => {
-          const next = new Set(prev);
-          next.add(targetId);
-          return next;
-        });
+        setOwnedIds(new Set([targetId]));
         setSelectedForClaim(null);
         navigateToProfile(targetId);
       } catch (error) {
-        if (error instanceof ProfileAlreadyClaimedError) {
+        if (error instanceof DeviceAlreadyHasProfileError) {
+          setOwnedIds(new Set([error.existingProfileId]));
+          setSelectedForClaim(null);
+          navigateToProfile(error.existingProfileId);
+        } else if (error instanceof ProfileAlreadyClaimedError) {
           setClaimError(
             'Alguien eligió este perfil un instante antes que vos. Cerrá esta ventana y elegí otro número disponible.'
           );
@@ -177,7 +190,7 @@ function PintaBardoApp() {
         setIsClaiming(false);
       }
     },
-    [selectedForClaim]
+    [selectedForClaim, firstOwnedId]
   );
 
   const stats = useMemo(() => {
@@ -193,10 +206,9 @@ function PintaBardoApp() {
     return { available, taken };
   }, [statuses]);
 
-  const firstOwnedId = useMemo(() => {
-    const arr = Array.from(ownedIds).sort((a, b) => a - b);
-    return arr.length > 0 ? arr[0] : null;
-  }, [ownedIds]);
+  const handleProfileClaimed = useCallback((id: number) => {
+    setOwnedIds(new Set([id]));
+  }, []);
 
   // Render private profile view when navigating to /perfil/:id
   if (routeProfileId !== null) {
@@ -205,6 +217,9 @@ function PintaBardoApp() {
         profileId={routeProfileId}
         status={routeProfileId >= 1 ? statuses[routeProfileId] : undefined}
         statusLoaded={statusLoaded}
+        ownedProfileId={firstOwnedId}
+        onProfileClaimed={handleProfileClaimed}
+        onGoToProfile={navigateToProfile}
         onBackHome={navigateHome}
       />
     );
@@ -308,13 +323,44 @@ function PintaBardoApp() {
           </div>
         )}
 
+        {firstOwnedId !== null && (
+          <div className="mb-6 rounded-2xl bg-[#1a1d24] border border-[#d4af37]/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/35 flex items-center justify-center shrink-0">
+                <KeyRound className="w-5 h-5 text-[#e9cf74]" aria-hidden="true" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-sm font-semibold text-[#f3efe6]">
+                  Ya elegiste el Perfil N.º {firstOwnedId}
+                </p>
+                <p className="text-xs sm:text-sm text-[#c7c2b8]">
+                  Las demás cartas quedaron deshabilitadas en este celular para que no puedas elegir ni cambiar de perfil.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigateToProfile(firstOwnedId)}
+              className="min-h-[44px] px-4 rounded-xl bg-[#d4af37] text-[#0f1115] font-bold text-sm hover:bg-[#e9cf74] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Ver mis misiones
+            </button>
+          </div>
+        )}
+
         <section aria-label={`Cartas misteriosas del 1 al ${TOTAL_PROFILES}`}>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4 lg:gap-5">
             {MAZO_A_PROFILES.map((profile) => {
               const status = statuses[profile.id];
               let visualState: CardVisualState = 'available';
-              if (ownedIds.has(profile.id)) {
-                visualState = 'own';
+              if (firstOwnedId !== null) {
+                if (profile.id === firstOwnedId) {
+                  visualState = 'own';
+                } else if (status?.claimed) {
+                  visualState = 'taken';
+                } else {
+                  visualState = 'lockedByOwn';
+                }
               } else if (status?.claimed) {
                 visualState = 'taken';
               }

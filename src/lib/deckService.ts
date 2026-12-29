@@ -19,6 +19,7 @@ import {
   clearCompletedMissions,
   clearLocalClaimToken,
   DEMO_STATE_STORAGE_KEY,
+  getAllLocalClaimedIds,
   getLocalClaimToken,
   readDemoDb,
   setLocalClaimToken,
@@ -48,6 +49,16 @@ export class ProfileAlreadyClaimedError extends Error {
   constructor(profileId: number) {
     super(`El perfil ${profileId} ya fue tomado por otro infiltrado.`);
     this.name = 'ProfileAlreadyClaimedError';
+  }
+}
+
+export class DeviceAlreadyHasProfileError extends Error {
+  readonly existingProfileId: number;
+
+  constructor(existingProfileId: number) {
+    super(`Este celular ya tiene asignado el perfil ${existingProfileId}.`);
+    this.name = 'DeviceAlreadyHasProfileError';
+    this.existingProfileId = existingProfileId;
   }
 }
 
@@ -171,6 +182,34 @@ export async function claimProfile(
 ): Promise<string> {
   if (!Number.isInteger(profileId) || profileId < 1 || profileId > 20) {
     throw new Error('Número de perfil inválido.');
+  }
+
+  // Enforce one active profile per device before claiming
+  const localIds = getAllLocalClaimedIds();
+  for (const otherId of localIds) {
+    if (otherId === profileId) continue;
+    const otherToken = getLocalClaimToken(otherId);
+    if (!otherToken) continue;
+    const otherHash = await hashClaimToken(otherToken);
+
+    if (isUsingDemoMode() || !db) {
+      const entry = readDemoDb()[otherId];
+      if (entry?.claimed && entry.claimHash === otherHash) {
+        throw new DeviceAlreadyHasProfileError(otherId);
+      }
+      if (!entry?.claimed) {
+        clearLocalClaimToken(otherId);
+      }
+    } else {
+      const otherSnap = await getDoc(doc(db, STATUS_COLLECTION, String(otherId)));
+      if (otherSnap.exists() && otherSnap.data().claimed === true) {
+        if (otherSnap.data().claimHash === otherHash) {
+          throw new DeviceAlreadyHasProfileError(otherId);
+        }
+      } else {
+        clearLocalClaimToken(otherId);
+      }
+    }
   }
 
   const nickname = (rawNickname || '').trim().slice(0, 40);
