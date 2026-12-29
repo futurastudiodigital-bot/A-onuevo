@@ -1,0 +1,107 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-obsidian: #0f1115;
+  --color-surface: #1a1d24;
+  --color-surface-elevated: #222630;
+  --color-champagne: #d4af37;
+  --color-champagne-light: #e9cf74;
+  --color-champagne-muted: #9e8332;
+  --color-crimson: #7a1f2b;
+  --color-crimson-bright: #b83b4a;
+  --color-ivory: #f3efe6;
+  --color-muted: #9ca3af;
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #0f1115;
+    color: #f3efe6;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: #0f1115;
+    color: #f3efe6;
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  input {
+    font-family: inherit;
+  }
+}
+
+/* Tactile card subtle sheen on hover/active */
+.card-grain {
+  background-image: radial-gradient(
+      ellipse at top left,
+      rgba(212, 175, 55, 0.08),
+      transparent 55%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 100%);
+}
+
+/* Subtle gold hairline shimmer border for claimed own card */
+.own-card-ring {
+  box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.65),
+    0 12px 32px -12px rgba(212, 175, 55, 0.25);
+}
+
+/* Smooth fade-in compositor-only */
+@keyframes settleIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-settle {
+  animation: settleIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-modal {
+  animation: modalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-settle,
+  .animate-modal {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Safe area bottom padding for mobile devices */
+.pb-safe {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}

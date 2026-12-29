@@ -1,0 +1,78 @@
+{
+  "entities": {
+    "DeckProfileStatus": {
+      "title": "DeckProfileStatus",
+      "description": "Public lock status for each of the 20 mystery cards in Deck A (no secret claimToken or nickname exposed).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "Card number from 1 to 20."
+        },
+        "claimed": {
+          "type": "boolean",
+          "description": "Whether the card has already been claimed by a player."
+        },
+        "claimHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the player's local claimToken UUID (empty string when unclaimed).",
+          "maxLength": 64
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the card was claimed (null when unclaimed)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last status change."
+        }
+      },
+      "required": ["id", "claimed", "claimHash", "updatedAt"]
+    },
+    "DeckProfileClaim": {
+      "title": "DeckProfileClaim",
+      "description": "Private claim metadata containing optional player nickname for the host panel and claim hash verification.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "Card number from 1 to 20."
+        },
+        "claimHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest matching the public deckA_status document.",
+          "maxLength": 64,
+          "minLength": 16
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Optional nickname entered by the player (visible only in the host panel).",
+          "maxLength": 40
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the card was claimed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last claim update."
+        }
+      },
+      "required": ["id", "claimHash", "nickname", "claimedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/deckA_status/{profileId}": {
+      "schema": { "$ref": "#/entities/DeckProfileStatus" },
+      "description": "Public real-time status docs (1-20) for locking mystery cards across devices."
+    },
+    "/deckA_claims/{profileId}": {
+      "schema": { "$ref": "#/entities/DeckProfileClaim" },
+      "description": "Claim metadata docs (1-20) storing optional player nickname and hash, created atomically with deckA_status."
+    }
+  }
+}

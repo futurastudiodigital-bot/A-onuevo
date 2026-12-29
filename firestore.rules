@@ -1,0 +1,148 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Strict ID guard: only card numbers "1" through "20"
+    function isValidProfileId(profileId) {
+      return profileId is string
+        && profileId.size() <= 2
+        && profileId.matches('^(20|1[0-9]|[1-9])$');
+    }
+
+    function isValidClaimHash(h) {
+      return h is string
+        && h.size() >= 16
+        && h.size() <= 64
+        && h.matches('^[a-f0-9]+$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidStatus(data, profileId) {
+      return data.keys().hasAll(['id', 'claimed', 'claimHash', 'claimedAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'claimed', 'claimHash', 'claimedAt', 'updatedAt'])
+        && data.id is int
+        && data.id >= 1
+        && data.id <= 20
+        && string(data.id) == profileId
+        && data.claimed is bool
+        && data.claimHash is string
+        && data.claimHash.size() <= 64
+        && (
+          (data.claimed == false
+            && data.claimHash == ''
+            && data.claimedAt == null)
+          ||
+          (data.claimed == true
+            && isValidClaimHash(data.claimHash)
+            && data.claimedAt is timestamp)
+        )
+        && data.updatedAt == request.time;
+    }
+
+    function isValidClaim(data, profileId) {
+      return data.keys().hasAll(['id', 'claimHash', 'nickname', 'claimedAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'claimHash', 'nickname', 'claimedAt', 'updatedAt'])
+        && data.id is int
+        && data.id >= 1
+        && data.id <= 20
+        && string(data.id) == profileId
+        && isValidClaimHash(data.claimHash)
+        && data.nickname is string
+        && data.nickname.size() <= 40
+        && data.claimedAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    // Startup connectivity check document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // Public deck status (1-20): NO raw claimToken, NO nickname exposed here
+    match /deckA_status/{profileId} {
+      // Allow real-time list of the 20 public status cards (id, claimed, claimHash, claimedAt, updatedAt)
+      allow list: if resource.data.id >= 1 && resource.data.id <= 20;
+      allow get: if isValidProfileId(profileId);
+
+      // Action 1: First-time claim directly from an uninitialized document (atomic with deckA_claims)
+      allow create: if isValidProfileId(profileId)
+        && isValidStatus(incoming(), profileId)
+        && (
+          (incoming().claimed == false)
+          ||
+          (
+            incoming().claimed == true
+            && incoming().claimedAt == request.time
+            && existsAfter(/databases/$(database)/documents/deckA_claims/$(profileId))
+            && getAfter(/databases/$(database)/documents/deckA_claims/$(profileId)).data.claimHash == incoming().claimHash
+          )
+        );
+
+      // Action-based update:
+      // - Claim: strictly false -> true, atomically creating deckA_claims with matching hash
+      // - Release (Host Reset): strictly true -> false, atomically deleting deckA_claims
+      // - Re-claiming or overwriting an already claimed card (true -> true) is FORBIDDEN
+      allow update: if isValidProfileId(profileId)
+        && isValidStatus(incoming(), profileId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimHash', 'claimedAt', 'updatedAt'])
+        && (
+          // Action: Claim available profile
+          (
+            existing().claimed == false
+            && incoming().claimed == true
+            && incoming().claimedAt == request.time
+            && existsAfter(/databases/$(database)/documents/deckA_claims/$(profileId))
+            && getAfter(/databases/$(database)/documents/deckA_claims/$(profileId)).data.claimHash == incoming().claimHash
+          )
+          ||
+          // Action: Release profile (host admin reset/unlock)
+          (
+            existing().claimed == true
+            && incoming().claimed == false
+            && incoming().claimHash == ''
+            && incoming().claimedAt == null
+            && !existsAfter(/databases/$(database)/documents/deckA_claims/$(profileId))
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Claim metadata (1-20): optional nickname + claimHash (atomic with deckA_status)
+    match /deckA_claims/{profileId} {
+      // Used by host admin panel to view nicknames and claim timestamps
+      allow list: if resource.data.id >= 1 && resource.data.id <= 20;
+      allow get: if isValidProfileId(profileId);
+
+      // Only creatable when no claim exists yet AND status becomes claimed with matching hash
+      allow create: if isValidProfileId(profileId)
+        && isValidClaim(incoming(), profileId)
+        && existsAfter(/databases/$(database)/documents/deckA_status/$(profileId))
+        && getAfter(/databases/$(database)/documents/deckA_status/$(profileId)).data.claimed == true
+        && getAfter(/databases/$(database)/documents/deckA_status/$(profileId)).data.claimHash == incoming().claimHash;
+
+      // Claims are immutable once created (cannot overwrite another player's claim)
+      allow update: if false;
+
+      // Deletable only when deckA_status is released back to claimed == false in the same transaction/batch
+      allow delete: if isValidProfileId(profileId)
+        && existsAfter(/databases/$(database)/documents/deckA_status/$(profileId))
+        && getAfter(/databases/$(database)/documents/deckA_status/$(profileId)).data.claimed == false;
+    }
+  }
+}

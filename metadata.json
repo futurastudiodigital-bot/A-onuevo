@@ -1,0 +1,6 @@
+{
+  "name": "Pinta Bardo — El Infiltrado (Mazo A)",
+  "description": "Juego familiar de Año Nuevo con 20 perfiles secretos y bloqueo real entre celulares mediante Firebase Firestore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
